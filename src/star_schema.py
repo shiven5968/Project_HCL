@@ -5,14 +5,20 @@ from __future__ import annotations
 from pathlib import Path
 import pandas as pd
 
+from src.config import CANONICAL_SEGMENTS
+
 
 def build_star_schema_tables(
     clean_sales: pd.DataFrame,
     rfm: pd.DataFrame,
     output_dir: Path,
 ) -> dict[str, Path]:
-    """Create DIM_CUSTOMER, DIM_PRODUCT, DIM_DATE, and FACT_TRANSACTIONS CSV files."""
+    """Create DIM_CUSTOMER, DIM_PRODUCT, DIM_DATE, DIM_RFM_SEGMENT, and FACT_TRANSACTIONS CSV files."""
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    dim_rfm_segment = pd.DataFrame(CANONICAL_SEGMENTS)[
+        ["segment_id", "segment_name", "priority", "rule_description", "recommended_action"]
+    ].rename(columns={"priority": "priority_order"})
 
     # DIM_CUSTOMER enriched with RFM attributes for Power BI & Oracle reporting
     dim_customer = rfm[
@@ -135,10 +141,12 @@ def build_star_schema_tables(
         "dim_customer": output_dir / "dim_customer.csv",
         "dim_product": output_dir / "dim_product.csv",
         "dim_date": output_dir / "dim_date.csv",
+        "dim_rfm_segment": output_dir / "dim_rfm_segment.csv",
         "fact_transactions": output_dir / "fact_transactions.csv",
     }
     dim_customer.to_csv(paths["dim_customer"], index=False)
     dim_product.to_csv(paths["dim_product"], index=False)
     dim_date.to_csv(paths["dim_date"], index=False)
+    dim_rfm_segment.to_csv(paths["dim_rfm_segment"], index=False)
     fact_transactions.to_csv(paths["fact_transactions"], index=False)
     return paths

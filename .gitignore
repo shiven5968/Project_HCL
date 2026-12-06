@@ -8,8 +8,9 @@ __pycache__/
 data/raw/*.zip
 data/raw/*.xlsx
 data/raw/*.csv
-data/processed/fact_transactions.csv
-data/processed/fact_refunds.csv
+
+# Avoid duplicating the 36 MB fact table inside powerbi/data on Git (canonical copy is in data/processed/)
+powerbi/data/fact_transactions.csv
 
 # OS artifacts
 .DS_Store

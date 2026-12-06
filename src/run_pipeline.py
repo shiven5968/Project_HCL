@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import json
+import shutil
 import pandas as pd
 
 from src.cleaning import clean_retail_transactions, load_raw_retail_data
 from src.config import (
     DOCS_DIR,
     IMAGES_DIR,
+    POWERBI_DATA_DIR,
     PROCESSED_DATA_DIR,
     RAW_DATA_DIR,
     SUBMISSION_DIR,
 )
 from src.generate_deliverables import (
+    convert_docx_to_pdf_via_word,
     export_20_customer_verification_excel,
     export_quality_and_summary_excel,
     generate_submission_docx,
@@ -101,6 +104,8 @@ def main() -> None:
         parity,
         SUBMISSION_DIR / "02_RFM_Data_Quality_and_Segment_Summary.xlsx",
     )
+    docx_path = SUBMISSION_DIR / "03_RFM_Project_Submission_Report.docx"
+    pdf_path = SUBMISSION_DIR / "04_RFM_Project_Submission_Report.pdf"
     generate_submission_docx(
         clean_res.quality_summary,
         summary,
@@ -109,18 +114,34 @@ def main() -> None:
         chart_paths,
         er_path,
         stats,
-        SUBMISSION_DIR / "03_RFM_Project_Submission_Report.docx",
+        docx_path,
     )
-    generate_submission_pdf(
-        clean_res.quality_summary,
-        summary,
-        edge_cases_df,
-        audit_20,
-        chart_paths,
-        er_path,
-        stats,
-        SUBMISSION_DIR / "04_RFM_Project_Submission_Report.pdf",
-    )
+    if not convert_docx_to_pdf_via_word(docx_path, pdf_path):
+        generate_submission_pdf(
+            clean_res.quality_summary,
+            summary,
+            edge_cases_df,
+            audit_20,
+            chart_paths,
+            er_path,
+            stats,
+            pdf_path,
+        )
+
+    # Export clean Star Schema CSVs into powerbi/data/ for direct Power BI Desktop import
+    POWERBI_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    for fname in [
+        "dim_customer.csv",
+        "dim_product.csv",
+        "dim_date.csv",
+        "dim_rfm_segment.csv",
+        "fact_transactions.csv",
+        "fact_refunds.csv",
+        "rfm_segment_summary.csv",
+    ]:
+        src_csv = PROCESSED_DATA_DIR / fname
+        if src_csv.exists():
+            shutil.copy2(src_csv, POWERBI_DATA_DIR / fname)
 
     # Copy key clean CSVs into submission_output_files for direct LMS upload
     rfm.to_csv(SUBMISSION_DIR / "05_rfm_customer_segments.csv", index=False)

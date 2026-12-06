@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
 import textwrap
 from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -267,25 +270,84 @@ def export_quality_and_summary_excel(
     return output_path
 
 
-def _add_docx_table(doc: Document, df: pd.DataFrame, max_rows: int | None = None) -> None:
-    """Append a cleanly formatted table to a python-docx Document."""
+def _set_cell_margins(cell, top: int = 60, bottom: int = 60, left: int = 85, right: int = 85) -> None:
+    """Set explicit cell padding (in dxa) to prevent cramped or mid-word wrapped headers."""
+    tc_pr = cell._tc.get_or_add_tcPr()
+    tc_mar = OxmlElement("w:tcMar")
+    for side, val in [("top", top), ("bottom", bottom), ("left", left), ("right", right)]:
+        node = OxmlElement(f"w:{side}")
+        node.set(qn("w:w"), str(val))
+        node.set(qn("w:type"), "dxa")
+        tc_mar.append(node)
+    tc_pr.append(tc_mar)
+
+
+def _add_docx_table(
+    doc: Document,
+    df: pd.DataFrame,
+    col_widths_inches: list[float] | None = None,
+    max_rows: int | None = None,
+) -> None:
+    """Append a fixed-width, padded table with repeating headers to a python-docx Document."""
     sub = df.head(max_rows) if max_rows else df
     table = doc.add_table(rows=1 + len(sub), cols=len(sub.columns))
     table.style = "Light Grid Accent 1"
+    table.autofit = False
+
+    total_w = 7.05
+    widths = col_widths_inches or [total_w / len(sub.columns)] * len(sub.columns)
+
+    # Repeat header row across page breaks
+    tr_pr_hdr = table.rows[0]._tr.get_or_add_trPr()
+    tr_pr_hdr.append(OxmlElement("w:tblHeader"))
+
     for c_idx, col_name in enumerate(sub.columns):
         cell = table.rows[0].cells[c_idx]
+        cell.width = Inches(widths[c_idx])
+        _set_cell_margins(cell, top=70, bottom=70, left=75, right=75)
         cell.text = str(col_name)
         for p in cell.paragraphs:
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
             for r in p.runs:
                 r.bold = True
-                r.font.size = Pt(8.5)
+                r.font.size = Pt(8.0)
+
     for r_idx, (_, row) in enumerate(sub.iterrows(), start=1):
+        tr_pr = table.rows[r_idx]._tr.get_or_add_trPr()
+        tr_pr.append(OxmlElement("w:cantSplit"))
         for c_idx, val in enumerate(row):
             cell = table.rows[r_idx].cells[c_idx]
+            cell.width = Inches(widths[c_idx])
+            _set_cell_margins(cell, top=55, bottom=55, left=75, right=75)
             cell.text = str(val)
             for p in cell.paragraphs:
+                p.paragraph_format.space_before = Pt(0)
+                p.paragraph_format.space_after = Pt(0)
                 for r in p.runs:
-                    r.font.size = Pt(8)
+                    r.font.size = Pt(7.8)
+
+
+def convert_docx_to_pdf_via_word(docx_path: Path, pdf_path: Path) -> bool:
+    """Convert DOCX to PDF cleanly using Microsoft Word COM automation."""
+    ps_script = (
+        "$ErrorActionPreference = 'Stop'; "
+        "$word = New-Object -ComObject Word.Application; "
+        "$word.Visible = $false; "
+        "$word.DisplayAlerts = 0; "
+        "try { "
+        f"$doc = $word.Documents.Open('{str(docx_path.resolve())}', $false, $true); "
+        f"$doc.ExportAsFixedFormat('{str(pdf_path.resolve())}', 17); "
+        "$doc.Close($false); "
+        "} finally { $word.Quit(); }"
+    )
+    res = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", ps_script],
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    return res.returncode == 0 and pdf_path.exists() and pdf_path.stat().st_size > 0
 
 
 def generate_submission_docx(
@@ -304,6 +366,15 @@ def generate_submission_docx(
     doc.core_properties.author = "Shivendra Pratap Singh"
     doc.core_properties.last_modified_by = "Shivendra Pratap Singh"
     doc.core_properties.title = "Customer Segmentation Using RFM — Industry Project Report"
+
+    # Set A4 page size with balanced 0.55" margins (usable content width = 7.17")
+    section = doc.sections[0]
+    section.page_width = Inches(8.27)
+    section.page_height = Inches(11.69)
+    section.left_margin = Inches(0.55)
+    section.right_margin = Inches(0.55)
+    section.top_margin = Inches(0.55)
+    section.bottom_margin = Inches(0.55)
 
     title = doc.add_heading("Customer Segmentation Using RFM — Industry Project Report", level=0)
     title.runs[0].font.color.rgb = RGBColor(0x1E, 0x3A, 0x8A)
@@ -332,37 +403,71 @@ def generate_submission_docx(
             {"KPI": "R / F / M Scores", "Formula": "NTILE(5) with CustomerID tie-break", "Purpose": "1 (lowest) to 5 (highest) quintile scores"},
         ]
     )
-    _add_docx_table(doc, kpi_df)
+    _add_docx_table(doc, kpi_df, col_widths_inches=[1.40, 2.55, 3.10])
 
     doc.add_heading("2. Star Schema & ER Architecture (Oracle SQL)", level=1)
     doc.add_paragraph(
         "Transactions are modeled in a normalized Star Schema (FACT_TRANSACTIONS + DIM_CUSTOMER + DIM_PRODUCT + DIM_DATE + "
         "DIM_RFM_SEGMENT) plus FACT_REFUNDS for isolated cancellation auditing."
     )
-    doc.add_picture(str(er_diagram_path), width=Inches(6.3))
+    doc.add_picture(str(er_diagram_path), width=Inches(6.4))
 
     doc.add_heading("3. Data Quality Audit & Edge-Case Handling", level=1)
-    _add_docx_table(doc, quality_df)
+    dq_disp = quality_df[["stage", "rule", "rows_affected", "pct_of_raw", "action"]].rename(
+        columns={
+            "stage": "Stage",
+            "rule": "Cleaning Rule",
+            "rows_affected": "Rows",
+            "pct_of_raw": "% Raw",
+            "action": "Action",
+        }
+    )
+    _add_docx_table(doc, dq_disp, col_widths_inches=[1.55, 2.25, 0.70, 0.65, 1.90])
     doc.add_paragraph("Key Edge Cases Tested & Verified (100% pytest pass + SQL parity):")
-    _add_docx_table(doc, edge_cases_df)
+    ec_disp = edge_cases_df.rename(
+        columns={
+            "Test_Case": "Test Case",
+            "Count_or_Value": "Observed Result",
+            "Verification": "Verification",
+        }
+    )
+    _add_docx_table(doc, ec_disp, col_widths_inches=[1.95, 1.95, 3.15])
 
     doc.add_heading("4. RFM Segment Performance Summary", level=1)
     disp_sum = summary_df[
         ["Segment", "CustomerCount", "CustomerSharePct", "TotalRevenue", "RevenueSharePct", "AvgRecency", "AvgFrequency", "AvgMonetary"]
-    ].copy()
-    _add_docx_table(doc, disp_sum)
-    doc.add_picture(str(images["segment_distribution"]), width=Inches(6.3))
-    doc.add_picture(str(images["rf_matrix"]), width=Inches(6.3))
+    ].rename(
+        columns={
+            "CustomerCount": "Customers",
+            "CustomerSharePct": "Cust %",
+            "TotalRevenue": "Gross Rev (£)",
+            "RevenueSharePct": "Rev %",
+            "AvgRecency": "Avg Rec",
+            "AvgFrequency": "Avg Freq",
+            "AvgMonetary": "Avg Spend",
+        }
+    )
+    _add_docx_table(doc, disp_sum, col_widths_inches=[1.25, 0.80, 0.70, 1.00, 0.65, 0.80, 0.85, 1.00])
+    doc.add_picture(str(images["segment_distribution"]), width=Inches(6.4))
+    doc.add_picture(str(images["rf_matrix"]), width=Inches(6.4))
 
     doc.add_heading("5. Temporal & Geographic Insights", level=1)
-    doc.add_picture(str(images["monthly_trend"]), width=Inches(6.2))
-    doc.add_picture(str(images["top_countries"]), width=Inches(6.2))
+    doc.add_picture(str(images["monthly_trend"]), width=Inches(6.4))
+    doc.add_picture(str(images["top_countries"]), width=Inches(6.4))
 
     doc.add_heading("6. 20-Customer Manual vs. Python vs. SQL Audit Sample", level=1)
     audit_disp = audit_20[
         ["CustomerID", "PrimaryCountry", "Recency", "Frequency", "Monetary", "R_Score", "F_Score", "M_Score", "Segment"]
-    ].copy()
-    _add_docx_table(doc, audit_disp)
+    ].rename(
+        columns={
+            "PrimaryCountry": "Country",
+            "Frequency": "Orders",
+            "R_Score": "R",
+            "F_Score": "F",
+            "M_Score": "M",
+        }
+    )
+    _add_docx_table(doc, audit_disp, col_widths_inches=[0.85, 1.25, 0.70, 0.65, 0.90, 0.40, 0.40, 0.40, 1.50])
 
     doc.add_heading("7. Strategic Marketing Recommendations", level=1)
     for _, seg in summary_df.iterrows():
@@ -377,7 +482,7 @@ def generate_submission_docx(
     )
     dash_img = IMAGES_DIR / "pulserfm_dashboard_preview.png"
     if dash_img.exists():
-        doc.add_picture(str(dash_img), width=Inches(6.3))
+        doc.add_picture(str(dash_img), width=Inches(6.45))
     dax_snippet = (
         "Star Schema Relationships (* : 1, Single Direction):\n"
         "  fact_transactions[customer_id] -> dim_customer[customer_id]\n"
@@ -403,6 +508,7 @@ def generate_submission_docx(
         r.font.name = "Consolas"
         r.font.size = Pt(8.5)
 
+    doc.add_page_break()
     doc.add_heading("Appendix A: Oracle SQL Scripts (DDL, Load, Queries, Views & PL/SQL)", level=1)
     for sql_name in [
         "01_ddl_star_schema.sql",
@@ -417,8 +523,9 @@ def generate_submission_docx(
             p_sql = doc.add_paragraph(sql_file.read_text(encoding="utf-8"))
             for r in p_sql.runs:
                 r.font.name = "Consolas"
-                r.font.size = Pt(7.5)
+                r.font.size = Pt(8.5)
 
+    doc.add_page_break()
     doc.add_heading("Appendix B: Python Cleaning, RFM Engine & Automated Tests", level=1)
     for py_name in ["src/cleaning.py", "src/rfm_engine.py", "tests/test_rfm_pipeline.py"]:
         py_file = PROJECT_ROOT / py_name
@@ -427,7 +534,7 @@ def generate_submission_docx(
             p_py = doc.add_paragraph(py_file.read_text(encoding="utf-8"))
             for r in p_py.runs:
                 r.font.name = "Consolas"
-                r.font.size = Pt(7.5)
+                r.font.size = Pt(8.5)
 
     doc.save(output_path)
     return output_path

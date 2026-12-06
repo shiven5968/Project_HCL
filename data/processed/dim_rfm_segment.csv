@@ -1,0 +1,7 @@
+segment_id,segment_name,priority_order,rule_description,recommended_action
+1,Champions,1,R >= 4 AND F >= 4 AND M >= 4,"Reward with VIP tiers, early product access, and referral incentives."
+2,Loyal Customers,2,R >= 3 AND F >= 3 (excluding Champions),Upsell higher-margin bundles and enroll in loyalty points programs.
+3,Potential Loyalists,3,R >= 3 AND F <= 2,"Send onboarding sequences, second-purchase coupons, and product recommendations."
+4,At Risk,4,R <= 2 AND F >= 3,Trigger win-back campaigns with personalized discounts and feedback surveys.
+5,Hibernating,5,R = 2 AND F <= 2,Re-engage with seasonal offers and curated bestsellers.
+6,Lost,6,R = 1 AND F <= 2,Run low-cost automated reactivation or suppress from high-cost mailers.

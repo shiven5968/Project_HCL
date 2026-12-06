@@ -9,6 +9,8 @@ DOCS_DIR = PROJECT_ROOT / "docs"
 IMAGES_DIR = DOCS_DIR / "images"
 SQL_DIR = PROJECT_ROOT / "sql"
 DASHBOARD_DIR = PROJECT_ROOT / "dashboard"
+POWERBI_DIR = PROJECT_ROOT / "powerbi"
+POWERBI_DATA_DIR = POWERBI_DIR / "data"
 SUBMISSION_DIR = PROJECT_ROOT / "submission_output_files"
 NOTEBOOKS_DIR = PROJECT_ROOT / "notebooks"
 
