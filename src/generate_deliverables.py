@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import textwrap
 from docx import Document
 from docx.shared import Inches, Pt, RGBColor
 import openpyxl
@@ -378,9 +379,23 @@ def generate_submission_docx(
     if dash_img.exists():
         doc.add_picture(str(dash_img), width=Inches(6.3))
     dax_snippet = (
+        "Star Schema Relationships (* : 1, Single Direction):\n"
+        "  fact_transactions[customer_id] -> dim_customer[customer_id]\n"
+        "  fact_transactions[stock_code]  -> dim_product[stock_code]\n"
+        "  fact_transactions[date_key]    -> dim_date[date_key]\n"
+        "  dim_customer[segment_name]     -> rfm_segment_summary[Segment]\n\n"
+        "Global Slicers: Segment | Primary Country | Year-Month | Buyer Type (One-Time vs Repeat)\n"
+        "Drill-Through Page: Right-click any Segment bar to drill down to customer-level rows.\n\n"
+        "Core DAX Measures:\n"
         "Total Customers = DISTINCTCOUNT(dim_customer[customer_id])\n"
         "Total Gross Revenue = SUM(fact_transactions[line_total])\n"
         "Total Net Revenue = SUM(dim_customer[net_monetary])\n"
+        "Total Refund Amount = SUM(dim_customer[refund_amount])\n"
+        "Total Orders = DISTINCTCOUNT(fact_transactions[invoice_no])\n"
+        "Average Order Value = DIVIDE([Total Gross Revenue], [Total Orders], 0)\n"
+        "Avg Recency (Days) = AVERAGE(dim_customer[recency_days])\n"
+        "Avg Frequency = AVERAGE(dim_customer[frequency_orders])\n"
+        "One-Time Buyer % = DIVIDE(CALCULATE([Total Customers], dim_customer[is_one_time_buyer] = TRUE()), [Total Customers], 0)\n"
         "Segment Revenue Share % = DIVIDE([Total Gross Revenue], CALCULATE([Total Gross Revenue], ALL(dim_customer[segment_name])), 0)"
     )
     p_dax = doc.add_paragraph(dax_snippet)
@@ -388,8 +403,14 @@ def generate_submission_docx(
         r.font.name = "Consolas"
         r.font.size = Pt(8.5)
 
-    doc.add_heading("Appendix A: Oracle SQL Scripts (DDL, NTILE(5) Scoring, Views & PL/SQL)", level=1)
-    for sql_name in ["01_ddl_star_schema.sql", "03_rfm_analytics_queries.sql", "04_views_and_plsql.sql"]:
+    doc.add_heading("Appendix A: Oracle SQL Scripts (DDL, Load, Queries, Views & PL/SQL)", level=1)
+    for sql_name in [
+        "01_ddl_star_schema.sql",
+        "02_load_data.sql",
+        "03_rfm_analytics_queries.sql",
+        "04_views_and_plsql.sql",
+        "sqlldr_fact_transactions.ctl",
+    ]:
         sql_file = SQL_DIR / sql_name
         if sql_file.exists():
             doc.add_heading(sql_name, level=2)
@@ -398,8 +419,8 @@ def generate_submission_docx(
                 r.font.name = "Consolas"
                 r.font.size = Pt(7.5)
 
-    doc.add_heading("Appendix B: Python Cleaning & RFM Engine Code", level=1)
-    for py_name in ["src/cleaning.py", "src/rfm_engine.py"]:
+    doc.add_heading("Appendix B: Python Cleaning, RFM Engine & Automated Tests", level=1)
+    for py_name in ["src/cleaning.py", "src/rfm_engine.py", "tests/test_rfm_pipeline.py"]:
         py_file = PROJECT_ROOT / py_name
         if py_file.exists():
             doc.add_heading(py_name, level=2)
@@ -438,23 +459,42 @@ def generate_submission_pdf(
     h1 = ParagraphStyle("H1", parent=styles["Heading1"], textColor=colors.HexColor("#1E3A8A"), spaceAfter=8)
     h2 = ParagraphStyle("H2", parent=styles["Heading2"], textColor=colors.HexColor("#0F766E"), spaceBefore=10, spaceAfter=6)
     body = ParagraphStyle("Body", parent=styles["BodyText"], fontSize=9.5, leading=13)
-    code_style = ParagraphStyle("CodeBlock", parent=styles["Code"], fontName="Courier", fontSize=6.8, leading=8.8)
+    cell_hdr_style = ParagraphStyle("CellHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.2, leading=9, textColor=colors.white)
+    cell_body_style = ParagraphStyle("CellBody", parent=styles["Normal"], fontName="Helvetica", fontSize=7.0, leading=9, textColor=colors.HexColor("#0F172A"))
+    code_style = ParagraphStyle("CodeBlock", parent=styles["Code"], fontName="Courier", fontSize=6.3, leading=8.2)
+
+    def wrap_code(text: str, width: int = 98) -> str:
+        wrapped: list[str] = []
+        for line in text.splitlines():
+            if len(line) <= width:
+                wrapped.append(line)
+            else:
+                wrapped.extend(textwrap.wrap(line, width=width, subsequent_indent="    ", break_long_words=True, break_on_hyphens=False))
+        return "\n".join(wrapped)
 
     def make_table(df: pd.DataFrame, col_widths: list[float] | None = None) -> Table:
-        data = [[str(c) for c in df.columns]] + [[str(v) for v in row] for row in df.itertuples(index=False, name=None)]
-        tbl = Table(data, colWidths=col_widths, repeatRows=1)
+        from xml.sax.saxutils import escape
+
+        total_width = 7.05 * inch
+        if col_widths is None:
+            col_widths = [total_width / len(df.columns)] * len(df.columns)
+        header_row = [Paragraph(escape(str(c)), cell_hdr_style) for c in df.columns]
+        body_rows = [
+            [Paragraph(escape(str(v)), cell_body_style) for v in row]
+            for row in df.itertuples(index=False, name=None)
+        ]
+        tbl = Table([header_row] + body_rows, colWidths=col_widths, repeatRows=1)
         tbl.setStyle(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 7.5),
                     ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
                     ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
-                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
                     ("LEFTPADDING", (0, 0), (-1, -1), 4),
                     ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
                 ]
             )
         )
@@ -469,18 +509,25 @@ def generate_submission_pdf(
             f"{stats['customers']:,} active customers | £{stats['gross_revenue']:,.2f} gross revenue | Ref Date: {stats['ref_date']}",
             body,
         ),
-        Spacer(1, 10),
+        Spacer(1, 8),
         Paragraph("1. Data Quality & Cleaning Audit", h2),
-        make_table(quality_df[["stage", "rule", "rows_affected", "pct_of_raw", "action"]]),
-        Spacer(1, 10),
+        make_table(
+            quality_df[["stage", "rule", "rows_affected", "pct_of_raw", "action"]],
+            col_widths=[1.45 * inch, 2.25 * inch, 0.75 * inch, 0.60 * inch, 2.00 * inch],
+        ),
+        Spacer(1, 8),
         Paragraph("2. Edge-Case Verification & SQL Parity", h2),
-        make_table(edge_cases_df),
-        Spacer(1, 10),
+        make_table(
+            edge_cases_df,
+            col_widths=[1.95 * inch, 1.95 * inch, 3.15 * inch],
+        ),
+        Spacer(1, 8),
         Paragraph("3. RFM Segment Performance Summary", h2),
         make_table(
             summary_df[
                 ["Segment", "CustomerCount", "CustomerSharePct", "TotalRevenue", "RevenueSharePct", "AvgRecency", "AvgFrequency", "AvgMonetary"]
-            ]
+            ],
+            col_widths=[1.15 * inch, 0.75 * inch, 0.85 * inch, 0.90 * inch, 0.85 * inch, 0.80 * inch, 0.85 * inch, 0.90 * inch],
         ),
         PageBreak(),
         Paragraph("4. Star Schema Architecture (Oracle SQL)", h2),
@@ -498,7 +545,8 @@ def generate_submission_pdf(
         RLImage(str(images["top_countries"]), width=6.7 * inch, height=2.9 * inch),
         Spacer(1, 10),
         make_table(
-            audit_20[["CustomerID", "PrimaryCountry", "Recency", "Frequency", "Monetary", "R_Score", "F_Score", "M_Score", "Segment"]]
+            audit_20[["CustomerID", "PrimaryCountry", "Recency", "Frequency", "Monetary", "R_Score", "F_Score", "M_Score", "Segment"]],
+            col_widths=[0.75 * inch, 1.05 * inch, 0.65 * inch, 0.70 * inch, 0.85 * inch, 0.55 * inch, 0.55 * inch, 0.55 * inch, 1.40 * inch],
         ),
         PageBreak(),
         Paragraph("8. Interactive Dashboard Preview & Power BI DAX Specs", h2),
@@ -517,30 +565,51 @@ def generate_submission_pdf(
 
     story.append(
         Preformatted(
-            "DAX Measures:\n"
-            "Total Customers = DISTINCTCOUNT(dim_customer[customer_id])\n"
-            "Total Gross Revenue = SUM(fact_transactions[line_total])\n"
-            "Total Net Revenue = SUM(dim_customer[net_monetary])\n"
-            "Segment Revenue Share % = DIVIDE([Total Gross Revenue], CALCULATE([Total Gross Revenue], ALL(dim_customer[segment_name])), 0)",
+            wrap_code(
+                "Star Schema Relationships (* : 1, Single Direction):\n"
+                "  fact_transactions[customer_id] -> dim_customer[customer_id]\n"
+                "  fact_transactions[stock_code]  -> dim_product[stock_code]\n"
+                "  fact_transactions[date_key]    -> dim_date[date_key]\n"
+                "  dim_customer[segment_name]     -> rfm_segment_summary[Segment]\n\n"
+                "Global Slicers: Segment | Primary Country | Year-Month | Buyer Type\n"
+                "Drill-Through: Segment -> Customer Explorer Drill-Down\n\n"
+                "Core DAX Measures:\n"
+                "Total Customers = DISTINCTCOUNT(dim_customer[customer_id])\n"
+                "Total Gross Revenue = SUM(fact_transactions[line_total])\n"
+                "Total Net Revenue = SUM(dim_customer[net_monetary])\n"
+                "Total Refund Amount = SUM(dim_customer[refund_amount])\n"
+                "Total Orders = DISTINCTCOUNT(fact_transactions[invoice_no])\n"
+                "Average Order Value = DIVIDE([Total Gross Revenue], [Total Orders], 0)\n"
+                "Avg Recency (Days) = AVERAGE(dim_customer[recency_days])\n"
+                "Avg Frequency = AVERAGE(dim_customer[frequency_orders])\n"
+                "One-Time Buyer % = DIVIDE(CALCULATE([Total Customers], dim_customer[is_one_time_buyer] = TRUE()), [Total Customers], 0)\n"
+                "Segment Revenue Share % = DIVIDE([Total Gross Revenue], CALCULATE([Total Gross Revenue], ALL(dim_customer[segment_name])), 0)"
+            ),
             code_style,
         )
     )
     story.append(PageBreak())
-    story.append(Paragraph("Appendix A: Oracle SQL Scripts (Star Schema DDL, NTILE(5) & PL/SQL)", h2))
-    for sql_name in ["01_ddl_star_schema.sql", "03_rfm_analytics_queries.sql", "04_views_and_plsql.sql"]:
+    story.append(Paragraph("Appendix A: Oracle SQL Scripts (DDL, Load, Queries, Views & PL/SQL)", h2))
+    for sql_name in [
+        "01_ddl_star_schema.sql",
+        "02_load_data.sql",
+        "03_rfm_analytics_queries.sql",
+        "04_views_and_plsql.sql",
+        "sqlldr_fact_transactions.ctl",
+    ]:
         sql_file = SQL_DIR / sql_name
         if sql_file.exists():
             story.append(Paragraph(f"<b>{sql_name}</b>", body))
-            story.append(Preformatted(sql_file.read_text(encoding="utf-8"), code_style))
+            story.append(Preformatted(wrap_code(sql_file.read_text(encoding="utf-8")), code_style))
             story.append(Spacer(1, 6))
 
     story.append(PageBreak())
-    story.append(Paragraph("Appendix B: Python Cleaning & RFM Engine Source Code", h2))
-    for py_name in ["src/cleaning.py", "src/rfm_engine.py"]:
+    story.append(Paragraph("Appendix B: Python Cleaning, RFM Engine & Automated Tests", h2))
+    for py_name in ["src/cleaning.py", "src/rfm_engine.py", "tests/test_rfm_pipeline.py"]:
         py_file = PROJECT_ROOT / py_name
         if py_file.exists():
             story.append(Paragraph(f"<b>{py_name}</b>", body))
-            story.append(Preformatted(py_file.read_text(encoding="utf-8"), code_style))
+            story.append(Preformatted(wrap_code(py_file.read_text(encoding="utf-8")), code_style))
             story.append(Spacer(1, 6))
 
     doc.build(story)
