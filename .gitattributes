@@ -1,0 +1,5 @@
+# Prevent GitHub Linguist from misclassifying Oracle SQL*Loader .ctl files as Visual Basic 6.0
+*.ctl linguist-detectable=false
+
+# Mark generated dashboard data bundle as vendored so repo language stats stay accurate
+dashboard/dashboard_data.js linguist-vendored

@@ -1,0 +1,9 @@
+stage,rule,rows_affected,action,pct_of_raw
+01_Raw_Loaded,Total raw input records,541909,Retained for inspection,100.0
+02_Exact_Duplicates,Identical across all 8 raw columns,5268,Removed duplicate rows,0.97
+03_Missing_CustomerID,CustomerID IS NULL (guest/unidentified),135037,Excluded from customer-level RFM,24.92
+04_Invalid_Core_Fields,Null InvoiceDate / Quantity / UnitPrice / InvoiceNo,0,Excluded malformed rows,0.0
+05_NonPositive_UnitPrice,UnitPrice <= 0 (free samples / write-offs),40,Excluded from monetary valuation,0.01
+06_Refunds_Cancellations,InvoiceNo LIKE 'C%' OR Quantity < 0,8872,Isolated to refunds table for net-value tracking,1.64
+07_Zero_Quantity,Non-refund rows with Quantity <= 0,0,Excluded,0.0
+08_Clean_Valid_Sales,"Valid completed purchase lines (Quantity > 0, UnitPrice > 0, CustomerID NOT NULL)",392692,Loaded into FACT_TRANSACTIONS,72.46

@@ -1,0 +1,9 @@
+{
+  "raw_rows": 541909,
+  "clean_rows": 392692,
+  "refund_rows": 8872,
+  "customers": 4338,
+  "gross_revenue": 8887208.89,
+  "net_revenue": 8288930.66,
+  "ref_date": "2011-12-10"
+}

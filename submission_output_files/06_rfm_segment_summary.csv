@@ -1,0 +1,7 @@
+segment_id,Segment,priority,rule_description,recommended_action,CustomerCount,TotalRevenue,TotalNetRevenue,AvgRecency,AvgFrequency,AvgMonetary,TotalOrders,CustomerSharePct,RevenueSharePct
+1,Champions,1,R >= 4 AND F >= 4 AND M >= 4,"Reward with VIP tiers, early product access, and referral incentives.",942,5729483.37,5557481.44,13.0,11.2,6082.25,10548,21.72,64.47
+2,Loyal Customers,2,R >= 3 AND F >= 3 (excluding Champions),Upsell higher-margin bundles and enroll in loyalty points programs.,1001,1513070.63,1270182.63,33.95,3.76,1511.56,3761,23.08,17.03
+3,Potential Loyalists,3,R >= 3 AND F <= 2,"Send onboarding sequences, second-purchase coupons, and product recommendations.",659,300274.82,291114.33,36.71,1.2,455.65,792,15.19,3.38
+4,At Risk,4,R <= 2 AND F >= 3,Trigger win-back campaigns with personalized discounts and feedback surveys.,659,819564.97,737519.56,151.42,3.41,1243.65,2244,15.19,9.22
+5,Hibernating,5,R = 2 AND F <= 2,Re-engage with seasonal offers and curated bestsellers.,409,207899.8,201889.2,116.85,1.16,508.31,476,9.43,2.34
+6,Lost,6,R = 1 AND F <= 2,Run low-cost automated reactivation or suppress from high-cost mailers.,668,316915.3,230743.5,277.99,1.06,474.42,711,15.4,3.57

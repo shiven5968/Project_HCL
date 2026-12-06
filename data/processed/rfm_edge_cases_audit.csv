@@ -1,0 +1,6 @@
+Test_Case,Count_or_Value,Verification
+One-Time Buyers (Frequency = 1),"1,493 customers (34.42%)",Handled & flagged via IsOneTimeBuyer
+Refunds / Cancellations (C% or Qty < 0),"8,872 lines across 1,556 customers",Isolated to FACT_REFUNDS; NetMonetary computed
+Ties in RFM Scores (e.g. Frequency ties),"4,317 customers share tied Frequency values",Deterministic NTILE(5) tie-break (CustomerID ASC); 100% Python-SQL parity
+Empty Segments Preservation,All 6 canonical segments defined,DIM_RFM_SEGMENT LEFT JOIN + unit test passes with 0-count segments
+SQL vs Python Row-by-Row Parity,"4,338 / 4,338 exact matches","100% PASS across R, F, M, scores, and segments"

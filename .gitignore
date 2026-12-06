@@ -1,0 +1,16 @@
+# Python environments & caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Raw large binary downloads (generated/cached locally)
+data/raw/*.zip
+data/raw/*.xlsx
+data/raw/*.csv
+data/processed/fact_transactions.csv
+data/processed/fact_refunds.csv
+
+# OS artifacts
+.DS_Store
+Thumbs.db
