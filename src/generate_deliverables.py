@@ -13,7 +13,9 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
-from reportlab.platypus import Image as RLImage, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image as RLImage, PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from src.config import IMAGES_DIR, PROJECT_ROOT, SQL_DIR
 
 
 HEADER_FILL = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
@@ -306,7 +308,9 @@ def generate_submission_docx(
     title.runs[0].font.color.rgb = RGBColor(0x1E, 0x3A, 0x8A)
 
     doc.add_paragraph(
-        f"Author: Shivendra Pratap Singh | Domain: Retail & E-Commerce | Stack: Python (pandas, numpy, duckdb), Oracle SQL (Star Schema, NTILE(5), PL/SQL), Power BI\n"
+        f"Author: Shivendra Pratap Singh | Domain: Retail & E-Commerce\n"
+        f"Stack: Python (pandas, numpy, duckdb), Oracle SQL (Star Schema, NTILE(5), PL/SQL), Power BI & Interactive Web Dashboard\n"
+        f"GitHub Repository: https://github.com/shiven5968/Project_HCL\n"
         f"Dataset: UCI Online Retail Transactions ({stats['raw_rows']:,} raw rows -> {stats['clean_rows']:,} valid lines, "
         f"{stats['customers']:,} active customers, £{stats['gross_revenue']:,.2f} gross revenue, Reference Date: {stats['ref_date']})"
     )
@@ -365,6 +369,45 @@ def generate_submission_docx(
             f"• {seg['Segment']} ({int(seg['CustomerCount']):,} customers, {seg['RevenueSharePct']}% revenue): {seg['recommended_action']}"
         )
 
+    doc.add_heading("8. Interactive Dashboard & Power BI Implementation", level=1)
+    doc.add_paragraph(
+        "Interactive executive dashboard with 4 global slicers (Segment, Country, Purchase Pattern, Refund History), "
+        "5 KPI cards, Pareto concentration donut, 5x5 Recency x Frequency matrix, monthly revenue trend, and customer-level drill-down:"
+    )
+    dash_img = IMAGES_DIR / "pulserfm_dashboard_preview.png"
+    if dash_img.exists():
+        doc.add_picture(str(dash_img), width=Inches(6.3))
+    dax_snippet = (
+        "Total Customers = DISTINCTCOUNT(dim_customer[customer_id])\n"
+        "Total Gross Revenue = SUM(fact_transactions[line_total])\n"
+        "Total Net Revenue = SUM(dim_customer[net_monetary])\n"
+        "Segment Revenue Share % = DIVIDE([Total Gross Revenue], CALCULATE([Total Gross Revenue], ALL(dim_customer[segment_name])), 0)"
+    )
+    p_dax = doc.add_paragraph(dax_snippet)
+    for r in p_dax.runs:
+        r.font.name = "Consolas"
+        r.font.size = Pt(8.5)
+
+    doc.add_heading("Appendix A: Oracle SQL Scripts (DDL, NTILE(5) Scoring, Views & PL/SQL)", level=1)
+    for sql_name in ["01_ddl_star_schema.sql", "03_rfm_analytics_queries.sql", "04_views_and_plsql.sql"]:
+        sql_file = SQL_DIR / sql_name
+        if sql_file.exists():
+            doc.add_heading(sql_name, level=2)
+            p_sql = doc.add_paragraph(sql_file.read_text(encoding="utf-8"))
+            for r in p_sql.runs:
+                r.font.name = "Consolas"
+                r.font.size = Pt(7.5)
+
+    doc.add_heading("Appendix B: Python Cleaning & RFM Engine Code", level=1)
+    for py_name in ["src/cleaning.py", "src/rfm_engine.py"]:
+        py_file = PROJECT_ROOT / py_name
+        if py_file.exists():
+            doc.add_heading(py_name, level=2)
+            p_py = doc.add_paragraph(py_file.read_text(encoding="utf-8"))
+            for r in p_py.runs:
+                r.font.name = "Consolas"
+                r.font.size = Pt(7.5)
+
     doc.save(output_path)
     return output_path
 
@@ -395,6 +438,7 @@ def generate_submission_pdf(
     h1 = ParagraphStyle("H1", parent=styles["Heading1"], textColor=colors.HexColor("#1E3A8A"), spaceAfter=8)
     h2 = ParagraphStyle("H2", parent=styles["Heading2"], textColor=colors.HexColor("#0F766E"), spaceBefore=10, spaceAfter=6)
     body = ParagraphStyle("Body", parent=styles["BodyText"], fontSize=9.5, leading=13)
+    code_style = ParagraphStyle("CodeBlock", parent=styles["Code"], fontName="Courier", fontSize=6.8, leading=8.8)
 
     def make_table(df: pd.DataFrame, col_widths: list[float] | None = None) -> Table:
         data = [[str(c) for c in df.columns]] + [[str(v) for v in row] for row in df.itertuples(index=False, name=None)]
@@ -420,6 +464,7 @@ def generate_submission_pdf(
         Paragraph("Customer Segmentation Using RFM — Final Project Report", h1),
         Paragraph(
             f"<b>Author:</b> Shivendra Pratap Singh | <b>Stack:</b> Python (pandas, numpy, duckdb) | Oracle SQL (Star Schema, NTILE(5), PL/SQL) | Power BI<br/>"
+            f"<b>GitHub Repository:</b> https://github.com/shiven5968/Project_HCL<br/>"
             f"<b>Dataset Scope:</b> {stats['raw_rows']:,} raw rows | {stats['clean_rows']:,} valid purchase lines | "
             f"{stats['customers']:,} active customers | £{stats['gross_revenue']:,.2f} gross revenue | Ref Date: {stats['ref_date']}",
             body,
@@ -455,7 +500,48 @@ def generate_submission_pdf(
         make_table(
             audit_20[["CustomerID", "PrimaryCountry", "Recency", "Frequency", "Monetary", "R_Score", "F_Score", "M_Score", "Segment"]]
         ),
+        PageBreak(),
+        Paragraph("8. Interactive Dashboard Preview & Power BI DAX Specs", h2),
+        Paragraph(
+            "The interactive dashboard implements 5 KPI cards, 4 slicers (Segment, Country, Buyer Type, Refund History), "
+            "Pareto concentration donut, 5x5 R x F matrix, monthly revenue trend, and customer-level drill-down.",
+            body,
+        ),
+        Spacer(1, 6),
     ]
+
+    dash_img = IMAGES_DIR / "pulserfm_dashboard_preview.png"
+    if dash_img.exists():
+        story.append(RLImage(str(dash_img), width=6.9 * inch, height=4.3 * inch))
+        story.append(Spacer(1, 8))
+
+    story.append(
+        Preformatted(
+            "DAX Measures:\n"
+            "Total Customers = DISTINCTCOUNT(dim_customer[customer_id])\n"
+            "Total Gross Revenue = SUM(fact_transactions[line_total])\n"
+            "Total Net Revenue = SUM(dim_customer[net_monetary])\n"
+            "Segment Revenue Share % = DIVIDE([Total Gross Revenue], CALCULATE([Total Gross Revenue], ALL(dim_customer[segment_name])), 0)",
+            code_style,
+        )
+    )
+    story.append(PageBreak())
+    story.append(Paragraph("Appendix A: Oracle SQL Scripts (Star Schema DDL, NTILE(5) & PL/SQL)", h2))
+    for sql_name in ["01_ddl_star_schema.sql", "03_rfm_analytics_queries.sql", "04_views_and_plsql.sql"]:
+        sql_file = SQL_DIR / sql_name
+        if sql_file.exists():
+            story.append(Paragraph(f"<b>{sql_name}</b>", body))
+            story.append(Preformatted(sql_file.read_text(encoding="utf-8"), code_style))
+            story.append(Spacer(1, 6))
+
+    story.append(PageBreak())
+    story.append(Paragraph("Appendix B: Python Cleaning & RFM Engine Source Code", h2))
+    for py_name in ["src/cleaning.py", "src/rfm_engine.py"]:
+        py_file = PROJECT_ROOT / py_name
+        if py_file.exists():
+            story.append(Paragraph(f"<b>{py_name}</b>", body))
+            story.append(Preformatted(py_file.read_text(encoding="utf-8"), code_style))
+            story.append(Spacer(1, 6))
 
     doc.build(story)
     return output_path
